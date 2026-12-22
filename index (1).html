@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Indiana Girls Hoops Map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--navy:#002D62;--gold:#FDBB30}
+body{margin:0;font-family:system-ui,sans-serif;color:var(--navy);background:#fff}
+header{background:var(--navy);color:#fff;padding:12px 16px;border-bottom:5px solid var(--gold);display:flex;gap:12px;align-items:center}
+header img{height:48px}h1{font-size:1.25rem;margin:0}
+nav{display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px}
+button,input{font:inherit;padding:8px 10px;border:1px solid var(--navy);border-radius:4px;background:#fff;color:var(--navy)}
+#map{height:45vh}main,footer{padding:8px 16px}
+article{border-bottom:1px solid #ccd;padding:10px 0;cursor:pointer}
+small{display:block;color:#456}footer a{margin-right:12px;color:var(--navy)}
+</style></head><body>
+<header><img src="logo.png" alt="" onerror="this.remove()"><div><h1>Indiana Girls Hoops Map</h1><span id="upd"></span></div></header>
+<nav><button id="prev">Previous day</button><input type="date" id="date" aria-label="Game date"><button id="next">Next day</button>
+<input id="team" list="teams" placeholder="Find a school’s schedule" aria-label="School"><datalist id="teams"></datalist></nav>
+<div id="map"></div><main id="list">Loading games…</main>
+<footer><p>Schedules and scores come from John Harrell. Times are Eastern. Check with the school before you travel.</p>
+<p id="links"></p></footer>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), H='https://scoreboard.homestead.com/girls/';
+$('links').innerHTML=[['Tournaments','tourneys'],['Shootouts','shootouts'],['Conference standings','conf'],['Sectional standings','sect'],['Stat leaders','leaders']]
+ .map(([t,p])=>`<a href="${H}${p}.htm">${t}</a>`).join('')+'<a href="https://indianagirlsbasketball.homestead.com/">Everything else</a>';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+const map=L.map('map').setView([39.9,-86.3],7), pins=L.layerGroup().addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors'}).addTo(map);
+const iso=d=>d.toLocaleDateString('en-CA',{timeZone:'America/Indiana/Indianapolis'});
+let days={},gyms={};
+function venue(g){
+  if(!g.neutral) return g.home;
+  const host=g.event.replace(/ (Tournament|Shootout|Classic)$/,'');
+  return host!==g.event && gyms[host] ? host : null;
+}
+function show(){
+  const team=$('team').value.trim(), date=$('date').value;
+  const rows=team in gyms
+    ? Object.keys(days).sort().flatMap(d=>days[d].filter(g=>g.home===team||g.away===team).map(g=>[d,g]))
+    : (days[date]||[]).map(g=>[date,g]);
+  pins.clearLayers(); const at={};
+  $('list').innerHTML=rows.length?'':'<p>No games listed. Try another date.</p>';
+  for(const [d,g] of rows){
+    const v=venue(g), spot=v&&gyms[v];
+    const el=document.createElement('article'); el.tabIndex=0;
+    const sc=g.score;
+    el.innerHTML=`<b>${esc(g.away)}${sc?' '+esc(sc[0]):''} ${g.neutral?'vs.':'at'} ${esc(g.home)}${sc?' '+esc(sc[1]):''}</b>
+     <small>${team in gyms?esc(d)+', ':''}${esc(g.time)} ${esc(g.note)} ${esc(g.event)}</small>
+     <small>${spot?`<a href="https://www.google.com/maps/dir/?api=1&destination=${spot}">Directions to ${esc(v)}</a>`:'Venue to be announced'}</small>`;
+    $('list').append(el);
+    if(spot){
+      (at[v]??=[]).push(`${esc(g.away)} ${g.neutral?'vs.':'at'} ${esc(g.home)}, ${esc(g.time)}`);
+      el.onclick=()=>{map.setView(spot,12);$('map').scrollIntoView()};
+    }
+  }
+  for(const v in at) L.circleMarker(gyms[v],{radius:8,color:'#002D62',fillColor:'#FDBB30',fillOpacity:1}).bindPopup(at[v].join('<br>')).addTo(pins);
+}
+const step=n=>{const d=new Date($('date').value+'T12:00');d.setDate(d.getDate()+n);$('date').value=iso(d);$('team').value='';show()};
+$('prev').onclick=()=>step(-1); $('next').onclick=()=>step(1);
+$('date').onchange=()=>{$('team').value='';show()}; $('team').onchange=show;
+$('date').value=iso(new Date());
+const load=f=>fetch(f,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json()});
+Promise.all([load('data.json'),load('gyms.json')]).then(([d,g])=>{
+  days=d.days;gyms=g;
+  $('teams').innerHTML=Object.keys(g).map(n=>`<option value="${esc(n)}">`).join('');
+  $('upd').textContent='Last updated '+new Date(d.updated).toLocaleString();
+  show();
+}).catch(()=>$('list').textContent='Games could not be loaded. Refresh in a few minutes.');
+</script></body></html>
